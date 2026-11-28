@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
+  <title>NoI::Null</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body spellcheck="false">
+  <!-- ==================== VAULT SCREEN ==================== -->
+  <div id="vault-screen" class="vault-screen">
+    <div class="vault-card">
+      <div class="brand-lockup">
+        <span class="brand-glyph">◈</span>
+        <div>
+          <h1 class="brand-title">NoI::Null</h1>
+          <p class="brand-sub">No I. Null. · Zero-Knowledge E2EE Messenger</p>
+        </div>
+        <span class="version-pill">v1.0</span>
+      </div>
+
+      <div class="tabs">
+        <button id="tab-unlock" class="tab active" type="button">Unlock Vault</button>
+        <button id="tab-create" class="tab" type="button">Create Identity</button>
+      </div>
+
+      <form id="vault-form" class="vault-form" autocomplete="off">
+        <div id="field-name" class="field hidden">
+          <label for="input-name">Display Name</label>
+          <input id="input-name" type="text" maxlength="32" placeholder="e.g. Ghost" spellcheck="false" />
+        </div>
+
+        <div class="field">
+          <label for="input-password">Local Vault Password</label>
+          <div class="pass-wrap">
+            <input id="input-password" type="password" placeholder="Min 6 characters (Argon2id)" required />
+            <button id="btn-toggle-pass" class="pass-eye" type="button" title="Show / Hide password">👁</button>
+          </div>
+        </div>
+
+        <div id="field-confirm" class="field hidden">
+          <label for="input-confirm">Confirm Password</label>
+          <input id="input-confirm" type="password" placeholder="Repeat password to avoid typos" />
+        </div>
+
+        <div class="field">
+          <label for="input-relay">Blind Relay URL</label>
+          <input id="input-relay" type="text" placeholder="ws://127.0.0.1:8787/ws" required spellcheck="false" />
+        </div>
+
+        <div class="field">
+          <label for="input-vault-path">Isolated Vault File (0600)</label>
+          <input id="input-vault-path" type="text" placeholder="~/.noi-null/identity.vault" required spellcheck="false" />
+        </div>
+
+        <div id="vault-error" class="error-box hidden"></div>
+
+        <button id="vault-submit" class="btn-primary full" type="submit">Unlock Vault</button>
+      </form>
+
+      <div class="vault-footnote">
+        <span>Ed25519 + XChaCha20-Poly1305</span>
+        <span>·</span>
+        <span>Zero Server Logs</span>
+        <span>·</span>
+        <span>RAM-Only Chat</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN APP ==================== -->
+  <div id="app-screen" class="app-screen hidden">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="sidebar-brand">
+          <span class="brand-glyph small">◈</span>
+          <span class="sidebar-title">NoI::Null</span>
+        </div>
+        <div class="sidebar-actions">
+          <button id="btn-open-new" class="btn-chip accent" type="button" title="Create E2EE Room as ROOT">+ New</button>
+          <button id="btn-open-join" class="btn-chip" type="button" title="Join via NOI1-... Invite">Join</button>
+          <button id="btn-open-settings" class="btn-icon small" type="button" title="Customize Appearance (ui.json)">⚙</button>
+        </div>
+      </div>
+
+      <div class="relay-strip">
+        <span class="dot online"></span>
+        <span id="relay-label" class="mono-dim"></span>
+      </div>
+
+      <div id="room-list" class="room-list">
+        <div class="empty-rooms">No active rooms.<br />Click <b>+ New</b> or <b>Join</b>.</div>
+      </div>
+
+      <div class="profile-bar">
+        <div id="profile-avatar" class="avatar">?</div>
+        <div class="profile-meta">
+          <div id="profile-name" class="profile-name"></div>
+          <button id="profile-fp" class="fp-btn" type="button" title="Click to copy your Safety Fingerprint"></button>
+        </div>
+        <button id="btn-lock" class="btn-icon small" type="button" title="Lock Vault (keeps encrypted rooms &amp; history)">🔒</button>
+        <button id="btn-panic" class="btn-icon small danger" type="button" title="Panic Burn: delete local history, wipe RAM &amp; lock">🔥</button>
+      </div>
+    </aside>
+
+    <!-- Center Chat Area -->
+    <main class="chat-stage" id="chat-stage">
+      <div id="chat-wallpaper-layer" class="chat-wallpaper-layer"></div>
+
+      <div id="empty-stage" class="empty-stage">
+        <div class="empty-glyph">◈</div>
+        <h2>NoI::Null</h2>
+        <p>Select a room on the left, create a new E2EE room as <b>ROOT</b>, or join a friend using a <code>NOI1-...</code> capability invite.</p>
+        <div class="empty-buttons">
+          <button id="btn-empty-new" class="btn-primary" type="button">+ Create Room (ROOT)</button>
+          <button id="btn-empty-join" class="btn-secondary" type="button">Join with Invite Code</button>
+        </div>
+      </div>
+
+      <div id="active-chat" class="active-chat hidden">
+        <header class="chat-header">
+          <div class="chat-header-info">
+            <div class="chat-title-row">
+              <span id="chat-conn-dot" class="dot online"></span>
+              <h2 id="chat-alias" class="chat-alias"></h2>
+              <span id="chat-perms-badge" class="badge"></span>
+            </div>
+            <div class="chat-sub-row">
+              <span id="chat-room-id" class="mono-dim"></span>
+              <span class="sep">·</span>
+              <span id="chat-root-fp" class="mono-dim"></span>
+            </div>
+          </div>
+
+          <div class="chat-header-actions">
+            <button id="btn-open-invite" class="btn-chip accent hidden" type="button">Invite</button>
+            <button id="btn-toggle-xray" class="btn-chip" type="button">X-Ray</button>
+            <button id="btn-leave-room" class="btn-chip danger-ghost" type="button">Leave</button>
+          </div>
+        </header>
+
+        <section id="messages-feed" class="messages-feed"></section>
+
+        <div id="readonly-banner" class="readonly-banner hidden">
+          Read-only channel — your capability token has <b>READ</b> permission only.
+        </div>
+
+        <form id="composer-form" class="composer">
+          <button id="btn-attach-file" class="btn-icon" type="button" title="Encrypt & send file (max 2 MiB)">📎</button>
+          <button id="btn-ttl-cycle" class="btn-chip ttl-btn" type="button" title="Self-destruct timer for outgoing messages">⏱ ∞</button>
+          <input id="composer-input" type="text" placeholder="Write an E2EE message..." autocomplete="off" spellcheck="false" />
+          <button id="composer-send" class="btn-primary send-btn" type="submit">Send</button>
+        </form>
+      </div>
+    </main>
+
+    <!-- Right Collapsible X-Ray Inspector -->
+    <aside id="xray-drawer" class="xray-drawer hidden">
+      <div class="xray-header">
+        <div>
+          <div class="xray-title">◈ X-Ray Inspector</div>
+          <div class="xray-sub">Live wire telemetry (blind relay view)</div>
+        </div>
+        <button id="btn-close-xray" class="btn-icon" type="button">✕</button>
+      </div>
+
+      <div class="xray-specs">
+        <div class="spec-row"><span>Cipher</span><span class="mono">XChaCha20-Poly1305</span></div>
+        <div class="spec-row"><span>Auth</span><span class="mono">Ed25519 + AAD</span></div>
+        <div class="spec-row"><span>Integrity</span><span class="mono">Poly1305 + SHA-256</span></div>
+        <div class="spec-row"><span>Replay Guard</span><span class="mono ok">ACTIVE</span></div>
+      </div>
+
+      <div id="xray-feed" class="xray-feed"></div>
+    </aside>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <!-- New Room Modal -->
+    <div id="modal-new" class="modal hidden">
+      <h3>Create E2EE Room (ROOT)</h3>
+      <p class="modal-desc">Generates a 256-bit room secret locally and auto-connects you as room <b>ROOT</b>.</p>
+      <div class="field">
+        <label for="new-room-alias">Room Name (local only)</label>
+        <input id="new-room-alias" type="text" maxlength="28" placeholder="e.g. Squad Secret" spellcheck="false" />
+      </div>
+      <div id="new-room-error" class="error-box hidden"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary modal-cancel" type="button">Cancel</button>
+        <button id="btn-confirm-new" class="btn-primary" type="button">Create &amp; Connect</button>
+      </div>
+    </div>
+
+    <!-- Join Room Modal -->
+    <div id="modal-join" class="modal hidden">
+      <h3>Join Room with Invite Code</h3>
+      <p class="modal-desc">Paste a root-signed <code>NOI1-...</code> capability invite. Signature and expiry are verified locally.</p>
+      <div class="field">
+        <label for="join-invite-code">Invite Code</label>
+        <textarea id="join-invite-code" rows="4" placeholder="NOI1-..." spellcheck="false"></textarea>
+      </div>
+      <div class="field">
+        <label for="join-room-alias">Local Name (optional)</label>
+        <input id="join-room-alias" type="text" maxlength="28" placeholder="e.g. Friends Chat" spellcheck="false" />
+      </div>
+      <div id="join-room-error" class="error-box hidden"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary modal-cancel" type="button">Cancel</button>
+        <button id="btn-confirm-join" class="btn-primary" type="button">Verify &amp; Join</button>
+      </div>
+    </div>
+
+    <!-- Mint Invite Modal -->
+    <div id="modal-invite" class="modal hidden">
+      <h3>Mint Root-Signed Invite</h3>
+      <p class="modal-desc">Choose exact capability permissions signed by your <b>ROOT</b> key.</p>
+      <div class="field">
+        <label>Access Level</label>
+        <div class="segmented" id="invite-mode-group">
+          <button type="button" class="seg active" data-mode="chat">Chat (R+W)</button>
+          <button type="button" class="seg" data-mode="read">Channel (Read)</button>
+          <button type="button" class="seg" data-mode="admin">Admin (+Inv)</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="invite-ttl">Expires In (minutes, 0 = never)</label>
+        <input id="invite-ttl" type="number" min="0" max="43200" value="60" />
+      </div>
+      <div class="field">
+        <label for="invite-output">Signed Invite Code</label>
+        <textarea id="invite-output" rows="4" readonly placeholder="Click Generate..." spellcheck="false"></textarea>
+      </div>
+      <div id="invite-error" class="error-box hidden"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary modal-cancel" type="button">Close</button>
+        <button id="btn-mint-invite" class="btn-secondary" type="button">Generate</button>
+        <button id="btn-copy-invite" class="btn-primary" type="button">Copy Code</button>
+      </div>
+    </div>
+
+    <!-- Customization Studio Modal -->
+    <div id="modal-settings" class="modal modal-wide hidden">
+      <div class="modal-title-row">
+        <div>
+          <h3>Appearance &amp; Customization</h3>
+          <p class="modal-desc">Saved strictly in isolated <code>~/.noi-null/ui.json</code> (zero keys).</p>
+        </div>
+        <button id="btn-sync-omarchy" class="btn-chip accent" type="button">◈ Sync Omarchy Theme</button>
+      </div>
+
+      <div class="field">
+        <label>Theme Presets</label>
+        <div class="preset-grid" id="preset-grid">
+          <button type="button" class="preset-chip" data-preset="obsidian">Obsidian</button>
+          <button type="button" class="preset-chip" data-preset="cp2077">CP2077</button>
+          <button type="button" class="preset-chip" data-preset="jojo">JoJo</button>
+          <button type="button" class="preset-chip" data-preset="ice">Midnight Ice</button>
+          <button type="button" class="preset-chip" data-preset="forest">Mosslight</button>
+        </div>
+      </div>
+
+      <div class="color-grid">
+        <label class="color-item"><span>Background</span><input id="set-bg" type="color" /></label>
+        <label class="color-item"><span>Sidebar</span><input id="set-panel" type="color" /></label>
+        <label class="color-item"><span>Accent</span><input id="set-accent" type="color" /></label>
+        <label class="color-item"><span>Text</span><input id="set-text" type="color" /></label>
+      </div>
+
+      <div class="two-col">
+        <div class="field">
+          <label for="set-font">Font Family</label>
+          <select id="set-font">
+            <option value="sans">Inter / Clean Sans</option>
+            <option value="mono">JetBrains Mono</option>
+            <option value="rounded">Geometric Rounded</option>
+            <option value="serif">Editorial Serif</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="set-pattern">Chat Pattern</label>
+          <select id="set-pattern">
+            <option value="mesh">Soft Accent Mesh</option>
+            <option value="grid">Cyber Grid</option>
+            <option value="dots">Matrix Dots</option>
+            <option value="none">Solid Clean</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="field">
+          <label>Font Size: <span id="lbl-fontsize" class="mono">14px</span></label>
+          <input id="set-fontsize" type="range" min="12" max="17" step="1" />
+        </div>
+        <div class="field">
+          <label>Bubble Roundness: <span id="lbl-radius" class="mono">13px</span></label>
+          <input id="set-radius" type="range" min="4" max="18" step="1" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Custom Chat Wallpaper</label>
+        <div class="wp-row">
+          <button id="btn-pick-wp" class="btn-secondary" type="button">Choose Image…</button>
+          <button id="btn-clear-wp" class="btn-chip danger-ghost" type="button">Clear</button>
+          <span id="lbl-wp-name" class="mono-dim">None</span>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="field">
+          <label>Wallpaper Opacity: <span id="lbl-wp-op" class="mono">24%</span></label>
+          <input id="set-wp-op" type="range" min="5" max="65" step="1" />
+        </div>
+        <div class="field">
+          <label>Wallpaper Blur: <span id="lbl-wp-blur" class="mono">6px</span></label>
+          <input id="set-wp-blur" type="range" min="0" max="20" step="1" />
+        </div>
+      </div>
+
+      <label class="toggle-row">
+        <input id="set-save-history" type="checkbox" checked />
+        <span>Save encrypted rooms &amp; chat history locally (<code>sessions.enc</code>, non-TTL only)</span>
+      </label>
+
+      <div class="modal-actions">
+        <button id="btn-reset-settings" class="btn-chip" type="button">Reset Defaults</button>
+        <button class="btn-primary modal-cancel" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

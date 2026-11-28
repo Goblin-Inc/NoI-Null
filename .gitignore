@@ -1,0 +1,16 @@
+# Binaries & build outputs
+/bin/
+*.exe
+*.out
+noi-null
+noi-null-relay
+
+# Local vaults & user runtime state (NEVER commit!)
+*.vault
+*.key
+.noi-null/
+
+# Go test / coverage / fuzz cache
+*.test
+coverage.out
+testdata/fuzz/
