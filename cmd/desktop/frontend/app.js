@@ -131,7 +131,7 @@
     $("lbl-wp-op").textContent = opPct + "%";
     $("set-wp-blur").value = cfg.wallpaperBlur ?? 6;
     $("lbl-wp-blur").textContent = (cfg.wallpaperBlur ?? 6) + "px";
-    $("lbl-wp-name").textContent = cfg.wallpaperPath ? cfg.wallpaperPath.split("/").pop() : "None";
+    $("lbl-wp-name").textContent = cfg.wallpaperPath ? cfg.wallpaperPath.split(/[\\/]/).pop() : "None";
     $("set-save-history").checked = !cfg.disableHistory;
 
     for (const chip of document.querySelectorAll(".preset-chip")) {

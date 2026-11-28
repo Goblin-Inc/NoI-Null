@@ -1,4 +1,4 @@
-// Command desktop runs the NoI::Null v0.5 Beta cross-platform desktop messenger (Go + Wails).
+// Command desktop runs the NoI::Null cross-platform desktop messenger (Go + Wails v2).
 package main
 
 import (
@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	goruntime "runtime"
 
 	"github.com/Goblin-Inc/NoI-Null/internal/app"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 )
 
 //go:embed all:frontend
@@ -20,7 +22,7 @@ var assets embed.FS
 
 func init() {
 	// Work around WebKitGTK DMABUF Wayland Error 71 on Hyprland/Linux.
-	if os.Getenv("WEBKIT_DISABLE_DMABUF_RENDERER") == "" {
+	if goruntime.GOOS == "linux" && os.Getenv("WEBKIT_DISABLE_DMABUF_RENDERER") == "" {
 		_ = os.Setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 	}
 }
@@ -57,6 +59,12 @@ func main() {
 			WindowIsTranslucent: false,
 			WebviewGpuPolicy:    linux.WebviewGpuPolicyOnDemand,
 			ProgramName:         "noi-null-desktop",
+		},
+		Windows: &windows.Options{
+			WebviewIsTransparent: false,
+			WindowIsTranslucent:  false,
+			DisableWindowIcon:    false,
+			Theme:                windows.Dark,
 		},
 	})
 	if err != nil {

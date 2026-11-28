@@ -1,0 +1,107 @@
+name: Cross-Platform Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux (amd64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Install GTK3 & WebKitGTK 4.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+
+      - name: Run Red-Team Security Suite (-race)
+        run: go test -race -v ./tests/...
+
+      - name: Build Linux Binaries
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -tags "desktop,production,webkit2_41" -o dist/noi-null-desktop-linux-amd64 ./cmd/desktop
+          go build -trimpath -ldflags="-s -w" -o dist/noi-null-cli-linux-amd64 ./cmd/cli
+          go build -trimpath -ldflags="-s -w" -o dist/noi-null-relay-linux-amd64 ./cmd/relay
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-amd64
+          path: dist/*
+
+  build-windows:
+    name: Build Windows (amd64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Run Red-Team Security Suite
+        run: go test -v ./tests/...
+
+      - name: Build Windows Binaries (.exe)
+        shell: bash
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w -H=windowsgui" -tags "desktop,production" -o dist/noi-null-desktop-windows-amd64.exe ./cmd/desktop
+          go build -trimpath -ldflags="-s -w" -o dist/noi-null-cli-windows-amd64.exe ./cmd/cli
+          go build -trimpath -ldflags="-s -w" -o dist/noi-null-relay-windows-amd64.exe ./cmd/relay
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64
+          path: dist/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [ build-linux, build-windows ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum noi-null-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "${TAG}" release-assets/* \
+            --title "NoI::Null ${TAG} — Linux & Windows" \
+            --notes "## NoI::Null ${TAG} (Cross-Platform Release)
+
+          **Zero-Knowledge, End-to-End Encrypted Anonymous Messenger** for **Windows 10/11** and **Linux**.
+
+          ### Quick Start (No separate server needed!)
+          - **Windows:** Download \`noi-null-desktop-windows-amd64.exe\` and double-click (uses built-in Edge WebView2 + native dark title bar + auto-started RAM-only relay).
+          - **Linux:** Download \`noi-null-desktop-linux-amd64\`, \`chmod +x\`, and run (requires \`gtk3\` + \`webkit2gtk-4.1\`).
+          - **Chat with friends on Wi-Fi / Tailscale / ZeroTier:** Click **\`LAN\`** in the sidebar to share your \`ws://<IP>:8787/ws\` URL + \`NOI1-...\` signed invite code.
+
+          ### Included Assets
+          - \`noi-null-desktop-windows-amd64.exe\` — Windows Desktop App (no console window)
+          - \`noi-null-cli-windows-amd64.exe\` — Windows Terminal Client
+          - \`noi-null-relay-windows-amd64.exe\` — Windows Standalone Relay
+          - \`noi-null-desktop-linux-amd64\` — Linux Desktop App
+          - \`noi-null-cli-linux-amd64\` — Linux Terminal Client
+          - \`noi-null-relay-linux-amd64\` — Linux Standalone Relay
+          - \`SHA256SUMS.txt\` — Verify with \`sha256sum -c SHA256SUMS.txt\`"

@@ -7,6 +7,7 @@
 [![CI](https://github.com/Goblin-Inc/NoI-Null/actions/workflows/ci.yml/badge.svg)](https://github.com/Goblin-Inc/NoI-Null/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Goblin-Inc/NoI-Null?style=flat-square&color=8b7cf6)](https://github.com/Goblin-Inc/NoI-Null/releases)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/)
+[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows-5ce68a?style=flat-square)](https://github.com/Goblin-Inc/NoI-Null/releases)
 [![Wails v2](https://img.shields.io/badge/Desktop-Wails%20v2-df0000?style=flat-square)](https://wails.io/)
 [![Crypto](https://img.shields.io/badge/Crypto-XChaCha20--Poly1305%20%2B%20Ed25519-5ce68a?style=flat-square)](SECURITY.md)
 [![License](https://img.shields.io/badge/License-MIT-9aa3ba?style=flat-square)](LICENSE)

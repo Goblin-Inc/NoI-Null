@@ -8,8 +8,12 @@ on:
 
 jobs:
   security-and-build:
-    name: Vet, Race Tests, Fuzz & Build
-    runs-on: ubuntu-latest
+    name: Security Tests & Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -19,16 +23,20 @@ jobs:
         with:
           go-version: stable
 
-      - name: Vet Core & Relay/CLI
+      - name: Vet Core, Relay & CLI
         run: go vet ./internal/crypto/... ./internal/identity/... ./internal/protocol/... ./internal/relay/... ./internal/transport/... ./cmd/relay/... ./cmd/cli/... ./tests/...
 
-      - name: Run Red-Team Security Suite (-race)
+      - name: Run Red-Team Security Suite
         run: go test -race -v ./tests/...
 
-      - name: Fuzz Envelope Decoder (5s)
+      - name: Fuzz Envelope Decoder (Linux)
+        if: runner.os == 'Linux'
         run: go test -fuzz=FuzzDecodeEnvelope -fuzztime=5s ./tests
 
-      - name: Build Relay & CLI Binaries
+      - name: Build Relay & CLI
+        shell: bash
         run: |
-          go build -trimpath -ldflags="-s -w" -o bin/noi-null-relay ./cmd/relay
-          go build -trimpath -ldflags="-s -w" -o bin/noi-null ./cmd/cli
+          EXT=""
+          if [ "${RUNNER_OS}" = "Windows" ]; then EXT=".exe"; fi
+          go build -trimpath -ldflags="-s -w" -o "bin/noi-null-relay${EXT}" ./cmd/relay
+          go build -trimpath -ldflags="-s -w" -o "bin/noi-null${EXT}" ./cmd/cli
