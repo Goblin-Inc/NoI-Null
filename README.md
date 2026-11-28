@@ -67,7 +67,7 @@
 
 ## Core Engineering & Security Highlights
 
-- **Zero-Knowledge RAM-Only Relay (`cmd/relay`):** Routes opaque envelopes strictly in volatile RAM. Zero databases, zero disk writes, zero IP/content logs. Protected with `maxTotalConns`, per-connection token-bucket rate limiting, strict packet caps (`4 MiB`), and WebSocket `Ping`/`Pong` keepalive.
+- **Zero-Setup Embedded Relay + 1-Click LAN Host (`internal/relay` & `cmd/relay`):** Launch the app and start chatting immediately — if no relay is running on `127.0.0.1:8787`, **NoI::Null automatically starts its built-in RAM-only relay** inside itself. Click **`LAN`** in the sidebar to expose `0.0.0.0:8787` and copy your shareable `ws://<LAN-IP>:8787/ws` URL for friends on Wi-Fi/Tailscale/ZeroTier, or deploy standalone `noi-null-relay` on any VPS. Zero databases, zero disk writes, zero IP/content logs, rate-limited with a `4 MiB` packet cap.
 - **Unforgeable Access Control (`root` + Capabilities):** No rigid server-side roles. The room creator (`ROOT`) signs `CapabilityToken` bitmasks (`PermRead`, `PermWrite`, `PermFiles`, `PermInvite`, `PermRoot`) with their `Ed25519` private key. Even a compromised relay cannot escalate privileges.
 - **Compartmentalized Storage on Disk:**
   - `identity.vault` — *only* your `Ed25519` seed + display name (`Argon2id` + `XChaCha20-Poly1305`, `0600`).
@@ -118,6 +118,7 @@ Security is verified on every build via `go test -race -v ./...` and native Go f
 | `TestFileTransferPermissionsAndPathTraversal` | Sending files without `PermFiles` + `../../../etc/passwd` filename injection + TTL preservation | **PASS** |
 | `TestTerminalEscapeInjectionSanitized` | OSC-52 clipboard hijack (`\x1b]52;`), CSI screen clear, and `\r` `[ROOT]` spoofing | **PASS** |
 | `TestEncryptedStoreKeyIsolation` | Verifies HKDF store subkeys differ from raw identity seed and across identities | **PASS** |
+| `TestEmbeddedRelayEndToEnd` | Full live E2EE handshake, WebSocket routing & decryption through the built-in embedded relay | **PASS** |
 | `FuzzDecodeEnvelope` | `150,000+` mutated/random wire inputs in 3s (`go test -fuzz`) | **0 crashes** |
 
 ---
@@ -128,23 +129,25 @@ Security is verified on every build via `go test -race -v ./...` and native Go f
 - **Go 1.24+**
 - **Linux Desktop build:** `gtk3` and `webkit2gtk-4.1` (`sudo pacman -S gtk3 webkit2gtk-4.1` on Arch / Omarchy)
 
-### Build & Run
+### Build & Run (Zero-Setup — No Separate Server Needed!)
 ```bash
 git clone https://github.com/Goblin-Inc/NoI-Null.git
 cd NoI-Null
 
-# Build relay, CLI, and desktop binaries
+# Build desktop, CLI, and optional standalone VPS relay
 make all
 
-# 1. Start the zero-knowledge RAM-only relay
-./bin/noi-null-relay
-
-# 2. Launch the Desktop app (or use ./bin/noi-null for terminal mode)
+# Just launch the Desktop app — built-in RAM-only relay auto-starts automatically!
 ./bin/noi-null-desktop &
 
 # Optional: launch a second window with a separate vault to test side-by-side
 ./bin/noi-null-desktop --vault /tmp/friend.vault &
+
+# Optional: run standalone headless relay on a 24/7 VPS
+./bin/noi-null-relay -addr :8787
 ```
+
+> **Tip (Chat with friends on Wi-Fi / Tailscale / ZeroTier):** Click the **`LAN`** button in the sidebar — NoI::Null binds its embedded relay on `0.0.0.0:8787` and copies your `ws://<LAN-IP>:8787/ws` URL automatically!
 
 ### Run Security Tests & Fuzzing
 ```bash
@@ -165,11 +168,12 @@ NoI-Null/
 │   ├── crypto/                 # Audited primitives: Ed25519, XChaCha20-Poly1305, HKDF, Argon2id
 │   ├── identity/               # Isolated encrypted local vault (identity.vault)
 │   ├── protocol/               # Wire framing, root CapabilityTokens, ReplayGuard, SanitizeText
+│   ├── relay/                  # Reusable RAM-only zero-knowledge relay (embedded + standalone)
 │   ├── transport/              # Dumb WebSocket I/O (sees opaque ciphertext only)
 │   └── app/                    # Multi-room controller, encrypted sessions.enc store, ui.json
 ├── cmd/
-│   ├── relay/                  # Standalone RAM-only zero-knowledge relay binary
-│   ├── cli/                    # Terminal E2EE client (/new, /invite, /join, /xray)
+│   ├── relay/                  # Standalone headless VPS relay binary
+│   ├── cli/                    # Terminal E2EE client (auto-relay, /new, /invite, /join, /xray)
 │   └── desktop/                # Wails v2 Desktop app + zero-dependency XSS-safe frontend
 └── tests/                      # Automated red-team security regression & fuzzing suite
 ```

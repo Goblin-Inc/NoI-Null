@@ -45,7 +45,7 @@
         </div>
 
         <div class="field">
-          <label for="input-relay">Blind Relay URL</label>
+          <label for="input-relay">Blind Relay URL <span class="label-hint">(localhost auto-starts built-in relay)</span></label>
           <input id="input-relay" type="text" placeholder="ws://127.0.0.1:8787/ws" required spellcheck="false" />
         </div>
 
@@ -87,7 +87,8 @@
 
       <div class="relay-strip">
         <span class="dot online"></span>
-        <span id="relay-label" class="mono-dim"></span>
+        <span id="relay-label" class="mono-dim" style="flex:1"></span>
+        <button id="btn-toggle-lan" class="btn-chip lan-btn" type="button" title="Host embedded relay on LAN (0.0.0.0:8787) and copy shareable URL">LAN</button>
       </div>
 
       <div id="room-list" class="room-list">

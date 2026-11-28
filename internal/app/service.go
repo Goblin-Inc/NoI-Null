@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -21,6 +22,7 @@ import (
 	ncrypto "github.com/Goblin-Inc/NoI-Null/internal/crypto"
 	"github.com/Goblin-Inc/NoI-Null/internal/identity"
 	"github.com/Goblin-Inc/NoI-Null/internal/protocol"
+	"github.com/Goblin-Inc/NoI-Null/internal/relay"
 	"github.com/Goblin-Inc/NoI-Null/internal/transport"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -159,14 +161,15 @@ func permLabel(p protocol.Permission) string {
 	return strings.Join(parts, "+")
 }
 
-// Service is bound to Wails and owns the live unlocked identity and rooms in RAM.
+// Service is bound to Wails and owns the live unlocked identity, rooms, and optional embedded relay.
 type Service struct {
-	ctx       context.Context
-	mu        sync.RWMutex
-	id        *identity.Identity
-	relayURL  string
-	vaultPath string
-	rooms     map[string]*roomState
+	ctx           context.Context
+	mu            sync.RWMutex
+	id            *identity.Identity
+	relayURL      string
+	vaultPath     string
+	rooms         map[string]*roomState
+	embeddedRelay *relay.Server
 }
 
 func NewService(defaultRelay, defaultVault string) *Service {
@@ -201,13 +204,110 @@ func expandHome(p string) string {
 	return p
 }
 
+// EnsureLocalRelay automatically starts an embedded RAM-only relay when relayURL points
+// to localhost/127.0.0.1 and no external relay is already listening on that port.
+func (s *Service) EnsureLocalRelay(targetURL string) {
+	u, err := url.Parse(strings.TrimSpace(targetURL))
+	if err != nil || u.Host == "" {
+		return
+	}
+	host := u.Hostname()
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return
+	}
+	port := u.Port()
+	if port == "" {
+		port = "8787"
+	}
+	bindAddr := "127.0.0.1:" + port
+	if relay.IsPortReachable(bindAddr) {
+		return // another window or standalone relay already serves this port
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.embeddedRelay != nil {
+		return
+	}
+	srv := relay.New()
+	if err := srv.Start(bindAddr); err == nil {
+		s.embeddedRelay = srv
+	}
+}
+
+// RelayInfo reports whether the embedded relay is running and provides the shareable LAN URL.
+func (s *Service) RelayInfo() map[string]any {
+	s.mu.RLock()
+	srv := s.embeddedRelay
+	ru := s.relayURL
+	s.mu.RUnlock()
+
+	embedded := srv != nil
+	lanMode := srv != nil && srv.IsLAN()
+	lanURL := fmt.Sprintf("ws://%s:8787/ws", relay.FirstLANIP())
+	return map[string]any{
+		"relayUrl": ru,
+		"embedded": embedded,
+		"lanMode":  lanMode,
+		"lanUrl":   lanURL,
+	}
+}
+
+// ToggleLANHost exposes the embedded zero-knowledge relay on 0.0.0.0:8787 so friends on
+// the same Wi-Fi, Tailscale, or ZeroTier can connect directly without running a separate server.
+func (s *Service) ToggleLANHost() (map[string]any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	wantLAN := !(s.embeddedRelay != nil && s.embeddedRelay.IsLAN())
+	if s.embeddedRelay != nil {
+		s.embeddedRelay.Stop()
+		s.embeddedRelay = nil
+	}
+
+	bindAddr := "127.0.0.1:8787"
+	if wantLAN {
+		bindAddr = "0.0.0.0:8787"
+	}
+	srv := relay.New()
+	if err := srv.Start(bindAddr); err != nil {
+		return nil, fmt.Errorf("cannot bind %s (is another relay using port 8787?): %w", bindAddr, err)
+	}
+	s.embeddedRelay = srv
+
+	// Reconnect any active rooms cleanly to the restarted embedded relay
+	for _, r := range s.rooms {
+		if r.client != nil {
+			_ = r.client.Close()
+			r.client = nil
+			r.connected = false
+		}
+		_ = s.attachRelayLocked(r)
+	}
+
+	lanURL := fmt.Sprintf("ws://%s:8787/ws", relay.FirstLANIP())
+	return map[string]any{
+		"relayUrl": s.relayURL,
+		"embedded": true,
+		"lanMode":  wantLAN,
+		"lanUrl":   lanURL,
+	}, nil
+}
+
 func (s *Service) Startup(ctx context.Context) {
 	s.ctx = ctx
+	s.EnsureLocalRelay(s.relayURL)
 }
 
 func (s *Service) Shutdown(_ context.Context) {
 	// Normal app exit preserves encrypted local history (unless DisableHistory is on), then wipes RAM.
 	s.LockVault()
+	s.mu.Lock()
+	if s.embeddedRelay != nil {
+		s.embeddedRelay.Stop()
+		s.embeddedRelay = nil
+	}
+	s.mu.Unlock()
 }
 
 func (s *Service) persistStoreLocked() {
@@ -261,6 +361,7 @@ func (s *Service) CreateVault(path, name, password, relayURL string) (ProfileInf
 	if relayURL == "" {
 		relayURL = "ws://127.0.0.1:8787/ws"
 	}
+	s.EnsureLocalRelay(relayURL)
 	if _, err := os.Stat(path); err == nil {
 		return ProfileInfo{}, errors.New("vault already exists at this path — use Unlock Vault or choose a different file")
 	}
@@ -300,6 +401,7 @@ func (s *Service) UnlockVault(path, password, relayURL string) (ProfileInfo, err
 	if relayURL == "" {
 		relayURL = "ws://127.0.0.1:8787/ws"
 	}
+	s.EnsureLocalRelay(relayURL)
 	id, err := identity.Unlock(path, password)
 	if err != nil {
 		return ProfileInfo{}, err

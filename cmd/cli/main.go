@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	ncrypto "github.com/Goblin-Inc/NoI-Null/internal/crypto"
 	"github.com/Goblin-Inc/NoI-Null/internal/identity"
 	"github.com/Goblin-Inc/NoI-Null/internal/protocol"
+	"github.com/Goblin-Inc/NoI-Null/internal/relay"
 	"github.com/Goblin-Inc/NoI-Null/internal/transport"
 	"golang.org/x/term"
 )
@@ -139,6 +141,22 @@ func main() {
 	defer id.Wipe()
 
 	fmt.Printf("◈ Unlocked as %s  |  Fingerprint: %s\n", id.Name, id.Fingerprint())
+
+	// Zero-setup: auto-start embedded RAM-only relay if pointing to localhost and port is free.
+	if u, parseErr := url.Parse(*relayURL); parseErr == nil {
+		h := u.Hostname()
+		p := u.Port()
+		if p == "" {
+			p = "8787"
+		}
+		if (h == "127.0.0.1" || h == "localhost") && !relay.IsPortReachable("127.0.0.1:"+p) {
+			emb := relay.New()
+			if startErr := emb.Start("127.0.0.1:" + p); startErr == nil {
+				defer emb.Stop()
+				fmt.Printf("◈ Auto-started embedded RAM-only relay on ws://127.0.0.1:%s/ws\n", p)
+			}
+		}
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	client, err := transport.Dial(ctx, *relayURL)

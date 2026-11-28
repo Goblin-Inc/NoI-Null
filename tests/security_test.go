@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"os"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	ncrypto "github.com/Goblin-Inc/NoI-Null/internal/crypto"
 	"github.com/Goblin-Inc/NoI-Null/internal/identity"
 	"github.com/Goblin-Inc/NoI-Null/internal/protocol"
+	"github.com/Goblin-Inc/NoI-Null/internal/relay"
+	"github.com/Goblin-Inc/NoI-Null/internal/transport"
 )
 
 func TestVaultWrongPasswordAndTamper(t *testing.T) {
@@ -251,6 +254,73 @@ func TestEncryptedStoreKeyIsolation(t *testing.T) {
 	}
 	if bytes.Equal(keyA, privA.Seed()) {
 		t.Fatalf("store key must be HKDF-derived, not raw seed")
+	}
+}
+
+func TestEmbeddedRelayEndToEnd(t *testing.T) {
+	srv := relay.New()
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatalf("embedded relay start failed: %v", err)
+	}
+	defer srv.Stop()
+
+	wsURL := "ws://" + srv.Addr() + "/ws"
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	c1, err := transport.Dial(ctx, wsURL)
+	if err != nil {
+		t.Fatalf("dial c1 failed: %v", err)
+	}
+	defer c1.Close()
+
+	c2, err := transport.Dial(ctx, wsURL)
+	if err != nil {
+		t.Fatalf("dial c2 failed: %v", err)
+	}
+	defer c2.Close()
+
+	rootPub, rootPriv, _ := ncrypto.GenerateIdentityKey()
+	secret, _ := ncrypto.GenerateRoomSecret()
+	roomID, msgKey, _ := ncrypto.DeriveRoomKeys(secret)
+	capTok, _ := protocol.MintCapability(roomID, rootPriv, nil, protocol.PermRead|protocol.PermWrite, time.Hour)
+
+	if err := c1.JoinRoom(roomID); err != nil {
+		t.Fatalf("c1 join failed: %v", err)
+	}
+	if err := c2.JoinRoom(roomID); err != nil {
+		t.Fatalf("c2 join failed: %v", err)
+	}
+
+	got := make(chan string, 1)
+	go func() {
+		guard := protocol.NewReplayGuard()
+		_ = c2.ReadLoop(func(env *protocol.Envelope, _ int) {
+			if env.Type != "msg" {
+				return
+			}
+			if pm, _, err := protocol.OpenMessage(env, roomID, msgKey, rootPub, guard); err == nil {
+				got <- pm.Body
+			}
+		})
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	env, err := protocol.SealMessage(roomID, msgKey, rootPriv, "Host", "zero-setup works", capTok, 1)
+	if err != nil {
+		t.Fatalf("seal failed: %v", err)
+	}
+	if err := c1.Send(env); err != nil {
+		t.Fatalf("send failed: %v", err)
+	}
+
+	select {
+	case body := <-got:
+		if body != "zero-setup works" {
+			t.Fatalf("unexpected message: %q", body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for relayed E2EE message")
 	}
 }
 

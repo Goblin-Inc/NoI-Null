@@ -232,8 +232,36 @@
     $("profile-fp").textContent = profile.fingerprint;
     $("relay-label").textContent = profile.relayUrl;
 
+    refreshRelayBadge();
     refreshRooms();
   }
+
+  async function refreshRelayBadge() {
+    try {
+      const info = await svc().RelayInfo();
+      const btn = $("btn-toggle-lan");
+      if (!info) return;
+      btn.classList.toggle("on", !!info.lanMode);
+      btn.textContent = info.lanMode ? "LAN ON" : "LAN";
+      $("relay-label").textContent = info.lanMode
+        ? info.lanUrl
+        : (info.embedded ? "built-in · " + info.relayUrl : info.relayUrl);
+    } catch {}
+  }
+
+  $("btn-toggle-lan").addEventListener("click", async () => {
+    try {
+      const info = await svc().ToggleLANHost();
+      await refreshRelayBadge();
+      if (info && info.lanMode) {
+        await copyText(info.lanUrl, "LAN Relay ON · Copied " + info.lanUrl);
+      } else {
+        showToast("Relay returned to local-only (127.0.0.1)");
+      }
+    } catch (err) {
+      showToast(String(err));
+    }
+  });
 
   $("profile-fp").addEventListener("click", () => {
     if (state.profile) copyText(state.profile.fingerprint, "Safety Fingerprint copied");
